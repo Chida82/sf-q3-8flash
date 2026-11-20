@@ -175,8 +175,9 @@ cannot contain `-`: sfctl reads the service name as `<model>-<variant>`.
 shared script applies only where a config sets it: other children do not
 stream. Each variant passes its own fixed link
 `gguf/Qwen3.8-Flash-Next-Q4.gguf` or `-Q2.gguf` with `-m`, never the default
-link `qwen3.8-flash-next.gguf`, and has its own disk KV cache,
-`~/.sf/q3-8flash/kv-q4`, `kv-q2` or `kv-q4fast`; the pre-variant
+link `qwen3.8-flash-next.gguf`. The disk KV dir comes from each variant's
+`SF_ARGS_<variant>`: both Q4 variants share `~/.sf/q3-8flash/kv-q4` (same
+weights, only speed differs), Q2 has `kv-q2`; the pre-variant
 `~/.sf/q3-8flash/kv` is no longer used. `install` and
 `update` link both models; `start` links nothing.
 
