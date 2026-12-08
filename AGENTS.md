@@ -18,7 +18,7 @@ relevant document under `docs/` before changing a subsystem.
 | Binaries | `sf-q3-8flash`, `sf-q3-8flash-server`, `sf-q3-8flash-bench`, `sf-q3-8flash-eval` |
 | Default model | `qwen3.8-flash-next.gguf` |
 | Server port | `8004` |
-| Service | `sfctl`, port `8912`, serve worktree `~/.sf/q3-8flash/serve` at local `main`; variants `q3-8flash-q4`, `q3-8flash-q2` and `q3-8flash-q4fast` (see "Serving (sfctl)") |
+| Service | `sfctl`, port `8912`, serve worktree `~/.sf/q3-8flash/serve` at local `main`; variants `q3-8flash-q4` and `q3-8flash-q4fast` (see "Serving (sfctl)") |
 | Home / lock | `~/.sf/q3-8flash`; `/tmp/sf-q3-8flash.lock` |
 | Vision | Qwen3-VL projector supported |
 | Speculation | Built-in Qwen MTP (`--mtp`); no external support model or DSpark |
@@ -164,22 +164,21 @@ files in every child that has them; only `sfctl/sf-q3-8flash.conf` is this
 model's. `sfctl/` stays generic: no user name or machine path in it
 (`tests/test_sfctl.sh` checks).
 
-The one service has three variants, and `start` needs one:
+The one service has two variants, and `start` needs one:
 `sfctl start q3-8flash-q4` (Q4 with SSD streaming at a 42 GiB expert cache,
-about 66 GiB planned, so other work keeps the rest of the Mac), `sfctl start
-q3-8flash-q2` (about 42 GiB resident) or `sfctl start q3-8flash-q4fast` (Q4
-resident, about 70 GiB, faster decode); `sfctl restart q3-8flash-q2`
-switches; other commands take `q3-8flash` or any variant name. Variant names
+about 66 GiB planned, so other work keeps the rest of the Mac) or `sfctl start
+q3-8flash-q4fast` (Q4 resident, about 70 GiB, faster decode); `sfctl restart
+q3-8flash-q4fast` switches; other commands take `q3-8flash` or any variant name. Variant names
 cannot contain `-`: sfctl reads the service name as `<model>-<variant>`.
 `q4` gets its streaming options from `SF_ARGS_q4`, a per-variant setting the
 shared script applies only where a config sets it: other children do not
-stream. Each variant passes its own fixed link
-`gguf/Qwen3.8-Flash-Next-Q4.gguf` or `-Q2.gguf` with `-m`, never the default
+stream. Each variant passes the fixed link
+`gguf/Qwen3.8-Flash-Next-Q4.gguf` with `-m`, never the default
 link `qwen3.8-flash-next.gguf`. The disk KV dir comes from each variant's
-`SF_ARGS_<variant>`: both Q4 variants share `~/.sf/q3-8flash/kv-q4` (same
-weights, only speed differs), Q2 has `kv-q2`; the pre-variant
-`~/.sf/q3-8flash/kv` is no longer used. `install` and
-`update` link both models; `start` links nothing.
+`SF_ARGS_<variant>`: both variants share `~/.sf/q3-8flash/kv-q4` (same
+weights, only speed differs); the pre-variant `~/.sf/q3-8flash/kv` and the
+removed Q2 variant's `kv-q2` are no longer used. `install` and `update` link
+the model; `start` links nothing.
 
 ## Child and upstream discipline
 
