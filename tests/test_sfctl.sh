@@ -72,8 +72,48 @@ if [ -n "$SF_VARIANTS" ]; then
     check "start $m names the variants" names_variants
 fi
 
+# info reads this checkout's config, with the service stopped.
+info_checks() {
+    info=$(sfctl info "$1")
+    info_has() { printf '%s\n' "$info" | grep -qF "$1"; }
+    check "info $1 names the address" info_has "http://127.0.0.1:$SF_PORT/v1/chat/completions"
+    check "info $1 says it is stopped" info_has "State: stopped"
+    described() { ! info_has "no description" && ! info_has "@VARIANT@"; }
+    check "info $1 has a description and no placeholder" described
+    bodies() {
+        b=$(printf '%s\n' "$info" | sed -n "s/^  -d '\(.*\)'\$/\1/p")
+        [ "$(printf '%s\n' "$b" | wc -l)" -eq 2 ] || return 1
+        printf '%s\n' "$b" | while read -r j; do
+            printf '%s' "$j" | plutil -convert json -o /dev/null - || exit 1
+        done
+    }
+    check "info $1 request bodies are valid JSON" bodies
+    # Each id, without the suffixes the server parses, is a literal of the source.
+    known_ids() {
+        l=$(printf '%s\n' "$info" | sed -n '/^Model ids/,/^$/s/^  \([^:]*\):.*/\1/p')
+        [ -n "$l" ] || return 1
+        for i in $l; do
+            b=${i%-steering}
+            grep -qF "\"$b\"" "$root/ds4_server.c" "$root/ds4.c" ||
+                grep -qF "\"${b%-*}\"" "$root/ds4_server.c" "$root/ds4.c" || return 1
+            case $i in *-steering)
+                case $SF_ARGS in *--steering-profile-on-request*) ;; *) return 1 ;; esac ;;
+            esac
+        done
+    }
+    check "info $1 ids exist in the server source" known_ids
+}
+if [ -n "$SF_VARIANTS" ]; then
+    for v in $SF_VARIANTS; do info_checks "$m-$v"; done
+else
+    info_checks "$m"
+fi
+check "info without a model is a usage error" usage_error info
+
 nothing_installed() { [ "$(sfctl status)" = "no sfctl service installed" ]; }
 check "status with nothing installed" nothing_installed
+list_nothing() { [ "$(sfctl list)" = "no sfctl service installed" ]; }
+check "list with nothing installed" list_nothing
 check "plist writes nothing" sh -c '[ ! -e "$1/Library" ] && [ ! -e "$1/.sf" ]' sh "$tmp"
 generic() { ! grep -rn /Users/ "$root/sfctl" >/dev/null; }
 check "no user path under sfctl/" generic
@@ -97,6 +137,7 @@ SF_MODEL_q4=q4:gguf/T-Q4.gguf
 SF_MODEL_q2=q2:gguf/T-Q2.gguf
 SF_ARGS='--ctx 4096 --kv-disk-dir @HOME@/kv-@VARIANT@ --kv-disk-space-mb 1024'
 SF_ARGS_q2='--tokens 128 --kv-note @HOME@/n-@VARIANT@'
+SF_DESC_q2='the small one'
 EOF
 cat >"$tmp/bin/launchctl" <<'EOF'
 #!/bin/sh
@@ -201,6 +242,14 @@ check "start <model>-<variant> writes its agent and records it" stub_start
 echo '	pid = 4242' >"$tmp/state"
 FX_WANT="t2-flash is running t2-flash-q2 (pid 4242); to switch run: sfctl restart t2-flash-q4"
 check "start of another variant while running refused" refused start t2-flash-q4
+list_q2() {
+    out=$(fx list) &&
+        printf '%s\n' "$out" | grep -q '^t2-flash-q2  *running  port 8998  the small one$' &&
+        printf '%s\n' "$out" | grep -q '^t2-flash-q4  *stopped  port 8998  no description.*sfctl update t2-flash$'
+}
+check "list shows each variant, its state and description" list_q2
+info_old() { fx info t2-flash-q2 2>&1 | grep -qF "has no SF_IDS; run: sfctl update t2-flash"; }
+check "info on a config without ids points to update" info_old
 running_q2() {
     git -C "$H/.sf/t2-flash/serve" -c init.defaultBranch=main init -q &&
         git -C "$H/.sf/t2-flash/serve" -c user.name=t -c user.email=t@t -c commit.gpgsign=false \

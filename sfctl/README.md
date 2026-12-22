@@ -75,6 +75,8 @@ sfctl start <service>       start the service; with variants, <model>-<variant>
 sfctl stop <service>        stop the service
 sfctl restart <service>     stop, then start; <model>-<variant> switches variant
 sfctl status [<service>]    state, variant, pid, port and serve commit; all models without a name
+sfctl list                  every installed service with its state, port and what it is
+sfctl info <service>        what it is and how to call it: address, model ids, endpoints, curl examples
 sfctl logs <service> [N]    last N lines of the service log (default 80)
 sfctl follow <service>      follow the service log
 sfctl plist <service>       print the launchd agent definition, write nothing
@@ -82,12 +84,19 @@ sfctl uninstall <service>   remove the agent and serve; keep KV, logs and models
 ```
 
 `<service>` is `<model>`, or `<model>-<variant>` for a model with variants.
-Every command except `install` and `status` needs it; without it sfctl exits
-with a usage error that names the running model, if any.
+Every command except `install`, `status` and `list` needs it; without it sfctl
+exits with a usage error that names the running model, if any.
+
+**To choose and call a model: `sfctl list`, then `sfctl info <service>`.** Both
+read the installed config, so they work while the service is stopped. `info`
+prints the model ids to send, what each one selects (thinking, steering), and
+`curl` examples to copy.
 
 A session, with `<port>` the config's `SF_PORT`:
 
 ```sh
+sfctl list                      # what can be started
+sfctl info <model>              # model ids and curl examples
 sfctl start <model>             # returns at once; the model loads in the background
 sfctl follow <model>            # until "listening on http://127.0.0.1:<port>"
 curl -s 127.0.0.1:<port>/v1/models
@@ -203,7 +212,11 @@ A child adds its own service in its own change:
    `SF_VARIANTS` (names of letters, digits and `_`) and one
    `SF_MODEL_<variant>=component:path` each, passed as `-m` before `SF_ARGS`;
    `@VARIANT@` in `SF_ARGS` becomes the variant's name; an optional
-   `SF_ARGS_<variant>` adds options for that variant alone. A config without
+   `SF_ARGS_<variant>` adds options for that variant alone. For `list` and
+   `info`, describe the service in one line, `SF_DESC` (or one
+   `SF_DESC_<variant>` each), and list in `SF_IDS` the model ids a client can
+   send, one `id: what it selects` per line, the default first (`@VARIANT@`
+   works here too); the test checks them against the source. A config without
    `SF_VARIANTS` writes the same agent as before variants existed;
 3. add `sh tests/test_sfctl.sh` to `make test`; it reads the model, server and
    port from the config.

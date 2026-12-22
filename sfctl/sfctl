@@ -40,6 +40,9 @@ usage: sfctl <command> [<service>]
                         <model> restarts the last one started
   status [<service>]    state, variant, pid, port and serve commit; every
                         installed model when no service is named
+  list                  every installed service with its state, port and what it is
+  info <service>        what the service is and how to call it: address, model
+                        ids, endpoints, curl examples; works when it is stopped
   logs <service> [N]    last N lines of the service log (default 80)
   follow <service>      follow the service log
   plist <service>       print the launchd agent definition, write nothing
@@ -135,8 +138,8 @@ load_conf() {
     conf="$2/sfctl/sf-$1.conf"
     [ -f "$conf" ] || die "no config for $1: $conf"
     # cv, not v: callers keep their variant in v across this call.
-    for cv in $SF_VARIANTS; do unset "SF_MODEL_$cv" "SF_ARGS_$cv"; done
-    SF_PORT= SF_SERVER= SF_COMPONENTS= SF_ARGS= SF_VARIANTS=
+    for cv in $SF_VARIANTS; do unset "SF_MODEL_$cv" "SF_ARGS_$cv" "SF_DESC_$cv"; done
+    SF_PORT= SF_SERVER= SF_COMPONENTS= SF_ARGS= SF_VARIANTS= SF_DESC= SF_IDS=
     . "$conf"
     [ -n "$SF_PORT" ] && [ -n "$SF_SERVER" ] && [ -n "$SF_ARGS" ] ||
         die "$conf must set SF_PORT, SF_SERVER and SF_ARGS"
@@ -385,6 +388,82 @@ cmd_status() {
     for m in $models; do status_line "$m"; done
 }
 
+# What $1 is, from its variant $2 when it has one (load_conf first).
+service_desc() {
+    if [ -n "$2" ]; then eval "d=\${SF_DESC_$2:-}"; else d=$SF_DESC; fi
+    echo "${d:-no description in its installed config; run: sfctl update $1}"
+}
+
+# "running" or "stopped" for model $1, variant $2.
+service_state() {
+    if [ -n "$(pid "$1")" ] && { [ -z "$2" ] || [ "$(recorded_variant "$1")" = "$2" ]; }; then
+        echo running
+    else
+        echo stopped
+    fi
+}
+
+cmd_list() {
+    models=$(installed_models)
+    [ -n "$models" ] || {
+        echo "no sfctl service installed"
+        return
+    }
+    for m in $models; do
+        (
+            load_conf "$m" "$(serve_dir "$m")"
+            for v in ${SF_VARIANTS:-""}; do
+                printf '%-18s %-8s port %s  %s\n' "$(svc "$m" "$v")" "$(service_state "$m" "$v")" \
+                    "$SF_PORT" "$(service_desc "$m" "$v")"
+            done
+        ) || true
+    done
+    echo
+    echo "Model ids and curl examples: sfctl info <service>. One service runs at a time."
+}
+
+# $1 model, $2 variant (load_conf first). Reads only the config, so it works
+# on a stopped service.
+cmd_info() {
+    m=$1 v=${2:-}
+    s=$(svc "$m" "$v")
+    [ -n "$SF_IDS" ] || die "the installed config of $m has no SF_IDS; run: sfctl update $m"
+    url="http://127.0.0.1:$SF_PORT"
+    ids=$(printf '%s\n' "$SF_IDS" | sed "s/@VARIANT@/$v/g")
+    id=${ids%%:*}
+    cat <<EOF
+$s: $(service_desc "$m" "$v")
+State: $(service_state "$m" "$v")
+Start: sfctl start $s   (then sfctl follow $m, until "listening on")
+Base URL: $url (local only, no API key)
+
+Model ids, for the "model" field of a request; all run on the one loaded model:
+$(printf '%s\n' "$ids" | sed 's/^/  /')
+
+Endpoints:
+  GET  /v1/models             ids, context length and input types, as JSON
+  POST /v1/chat/completions   OpenAI chat
+  POST /v1/responses          OpenAI Responses
+  POST /v1/completions        OpenAI text completions
+  POST /v1/messages           Anthropic Messages
+
+Examples (any id above fits "model"; add "stream":true to stream the reply):
+
+curl -s $url/v1/models
+
+curl -s $url/v1/chat/completions \\
+  -H 'Content-Type: application/json' \\
+  -d '{"model":"$id","messages":[{"role":"user","content":"Hello"}]}'
+
+curl -s $url/v1/messages \\
+  -H 'Content-Type: application/json' \\
+  -d '{"model":"$id","max_tokens":4096,"messages":[{"role":"user","content":"Hello"}]}'
+
+With thinking on, max_tokens also covers the reasoning: a low value can end the
+reply before any visible text. Details: docs/SERVER.md in the sf-$m repository.
+EOF
+}
+
 cmd_install() {
     root=$(git -C "$SFDIR" rev-parse --show-toplevel)
     m=${1:-}
@@ -495,6 +574,14 @@ case $cmd in
     status)
         [ -z "$name" ] || resolve "$name"
         cmd_status "$MODEL"
+        ;;
+    list) cmd_list ;;
+    info)
+        need_model "$cmd" "$name"
+        resolve "$name"
+        has_conf "$MODEL" || need_installed "$MODEL"
+        [ -n "$VARIANT" ] || VARIANT=$(current_variant "$MODEL")
+        cmd_info "$MODEL" "$VARIANT"
         ;;
     update | start | stop | restart | logs | follow | plist | uninstall)
         need_model "$cmd" "$name"
